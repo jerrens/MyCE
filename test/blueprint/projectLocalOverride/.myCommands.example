@@ -1,0 +1,2 @@
+[alias]
+suffix_probe=echo "from example"

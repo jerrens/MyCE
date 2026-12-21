@@ -145,7 +145,7 @@ mixed=echo 'quoted' unquoted\ space quoted
 
 ### 8. Parameter Expansion
 
-**Syntax:** `${VAR}`, `${VAR:-default}`, `${VAR:offset}`, `${VAR#pattern}`, etc.
+**Syntax:** `${VAR}`, `${VAR:-default}`, `${VAR:+word}`, `${VAR+word}`, `${VAR:offset}`, `${VAR#pattern}`, etc.
 
 Parameter expansion provides variable references with optional default values, substring extraction, and pattern removal.
 
@@ -157,6 +157,10 @@ path=echo ${HOME}/projects
 
 # Default values
 config=echo ${CONFIG_FILE:-/etc/default.conf}
+
+# Alternate values: word only if set and non-empty (:+) or set at all (+)
+login=docker login ${REG_USER:+--username "$REG_USER"} ${REG_PASS:+--password "$REG_PASS"} ${REGISTRY}
+flag=echo ${DEBUG+--verbose}
 
 # Substring operations
 truncate=echo ${LONG_VAR:0:10}

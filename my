@@ -28,7 +28,7 @@ function cleanup_update_temp_dir() {
 trap 'cleanup_update_temp_dir; IFS="$__MYCE_ORIGINAL_IFS"' EXIT INT TERM
 
 __Author="Jerren Saunders"
-__Version=26.11.25
+__Version=26.12.21
 __ExePath="$0" # Executable path as called
 __ScriptName=$(basename "$0") # File name with extension
 __AppDir=$(dirname "$0") # Path where script is stored
@@ -657,6 +657,53 @@ function __replace_named_default_expressions() {
     __template_named_default_replaced=$replaced
 }
 
+# Replaces ${name:+word} / ${name+word} for a specific parameter, keeping the raw word
+# when the condition holds (nested ${...} aware). $3 = set, $4 = non-empty (true/false).
+declare -g __template_plus_result=""
+declare -g __template_plus_replaced=0
+function __replace_named_plus_expressions() {
+    local input="$1"
+    local param_name="$2"
+    local is_set="$3"
+    local non_empty="$4"
+
+    local output=""
+    local i=0
+    local len=${#input}
+    local replaced=0
+
+    while (( i < len )); do
+        local op=""
+        if [[ "${input:i:2}" == '${' && ( $i -eq 0 || "${input:i-1:1}" != '\' ) ]]; then
+            if [[ "${input:i+2:${#param_name}+2}" == "${param_name}:+" ]]; then
+                op=":+"
+            elif [[ "${input:i+2:${#param_name}+1}" == "${param_name}+" ]]; then
+                op="+"
+            fi
+        fi
+
+        if [[ -n "$op" ]]; then
+            __find_closing_brace "$input" "$i"
+            local close=$__closing_brace_index
+            if (( close >= 0 )); then
+                local word_start=$(( i + 2 + ${#param_name} + ${#op} ))
+                if [[ "$op" == "+" && "$is_set" == true ]] || [[ "$op" == ":+" && "$non_empty" == true ]]; then
+                    output+="${input:word_start:close-word_start}"
+                fi
+                ((replaced++))
+                i=$((close + 1))
+                continue
+            fi
+        fi
+
+        output+="${input:i:1}"
+        ((i++))
+    done
+
+    __template_plus_result="$output"
+    __template_plus_replaced=$replaced
+}
+
 # Runtime argument values are kept out of the command text. The template receives
 # variable references instead, so eval expands arguments as data without reparsing them.
 declare -ga __myce_value_keys=()
@@ -791,6 +838,12 @@ function __apply_args_to_template() {
                 p_sub="$__template_ref"
             fi
 
+            # ${N:+word} and ${N+word}
+            local p_nonempty=false
+            [[ -n "$p_arg" ]] && p_nonempty=true
+            __replace_named_plus_expressions "$out" "$i" true "$p_nonempty"
+            out="$__template_plus_result"
+
             # ${N:-default} (brace-aware, so defaults may contain nested ${...})
             __replace_named_default_expressions "$out" "$i" "$p_sub"
             out="$__template_named_default_result"
@@ -870,6 +923,14 @@ function __apply_args_to_template() {
         fi
         local escaped_value
         escaped_value=$(printf '%s\n' "$param_value" | sed 's/[\/&]/\\&/g')
+
+        local named_nonempty=false
+        [[ -n "${named_params[$param_name]}" ]] && named_nonempty=true
+        __replace_named_plus_expressions "$out" "$param_name" true "$named_nonempty"
+        out="$__template_plus_result"
+        if (( __template_plus_replaced > 0 )); then
+            referenced_names["$param_name"]=1
+        fi
 
         __replace_named_default_expressions "$out" "$param_name" "$param_value"
         if (( __template_named_default_replaced > 0 )); then
@@ -2066,6 +2127,14 @@ declare -g __condition_value_set=false
 declare -g __condition_value_error=""
 declare -Ag __condition_resolving=()
 
+# True only for variables present in the process environment, so the script's own
+# internal variables (e.g. "name") are never mistaken for user data.
+function __environment_variable_is_set() {
+    local attributes
+    attributes="$(declare -p "$1" 2>/dev/null)" || return 1
+    [[ "$attributes" =~ ^declare\ -[a-zA-Z]*x ]]
+}
+
 function __resolve_condition_variable() {
     local name="$1"
     local configured_value
@@ -2073,7 +2142,7 @@ function __resolve_condition_variable() {
     __condition_value_set=false
 
     if [[ -v __condition_resolving["$name"] ]]; then
-        if [[ -v "$name" ]]; then
+        if __environment_variable_is_set "$name"; then
             __condition_value="${!name}"
             __condition_value_set=true
             return 0
@@ -2090,7 +2159,7 @@ function __resolve_condition_variable() {
         return "$result"
     fi
 
-    if [[ -v "$name" ]]; then
+    if __environment_variable_is_set "$name"; then
         __condition_value="${!name}"
         __condition_value_set=true
     fi
@@ -2206,6 +2275,139 @@ function __expand_condition_value() {
 
     __condition_value="$output"
     __condition_value_set=true
+    return 0
+}
+
+# Finds the '}' that closes the "${" starting at index $2 of $1. Nested ${...},
+# backslash escapes, and quoted sections are honored. Sets __closing_brace_index.
+declare -g __closing_brace_index=-1
+function __find_closing_brace() {
+    local input="$1"
+    local start="$2"
+    local len=${#input}
+    local j=$((start + 2))
+    local depth=1
+    local quote=""
+    local quote_depth=0
+    local ch
+
+    __closing_brace_index=-1
+    while (( j < len )); do
+        ch="${input:j:1}"
+        if [[ "$quote" == "'" ]]; then
+            [[ "$ch" == "'" ]] && quote=""
+            ((j++))
+            continue
+        fi
+        if [[ "$ch" == '\' ]]; then
+            ((j+=2))
+            continue
+        fi
+        if [[ "${input:j:2}" == '${' ]]; then
+            ((depth++))
+            ((j+=2))
+            continue
+        fi
+        if [[ -n "$quote" ]]; then
+            if [[ "$ch" == '"' ]]; then
+                quote=""
+            elif [[ "$ch" == '}' ]] && (( depth > quote_depth )); then
+                ((depth--))
+            fi
+            ((j++))
+            continue
+        fi
+        case "$ch" in
+            "'"|'"')
+                quote="$ch"
+                quote_depth=$depth
+                ;;
+            '}')
+                ((depth--))
+                if (( depth == 0 )); then
+                    __closing_brace_index=$j
+                    return 0
+                fi
+                ;;
+        esac
+        ((j++))
+    done
+    return 1
+}
+
+# Resolves ${NAME:-default} / ${NAME-default} tokens whose NAME is not defined by MyCE,
+# using the environment and the default. Other text is left for the main expansion loop.
+declare -g __defaults_result=""
+function __resolve_unconfigured_defaults() {
+    local input="$1"
+    local output=""
+    local i=0
+    local len=${#input}
+    local re='^([a-zA-Z_][a-zA-Z0-9_]*)(:-|-)'
+
+    while (( i < len )); do
+        if [[ "${input:i:2}" == '${' && ( $i -eq 0 || "${input:i-1:1}" != '\' ) ]] &&
+           [[ "${input:i+2}" =~ $re ]] && ! findKey "${BASH_REMATCH[1]}" &&
+           __find_closing_brace "$input" "$i"; then
+            local close=$__closing_brace_index
+            local token="${input:i:close-i+1}"
+            if __expand_condition_value "$token"; then
+                output+="$__condition_value"
+            else
+                output+="$token"
+            fi
+            i=$((close + 1))
+            continue
+        fi
+        output+="${input:i:1}"
+        ((i++))
+    done
+    __defaults_result="$output"
+}
+
+# Replaces the first unescaped ${VAR:+word} or ${VAR+word} in $1 with 'word' (when the
+# condition holds) or nothing. The word stays unexpanded so the caller's loop expands it once.
+# Returns 1 when there is no complete expression. Result is in __plus_result.
+declare -g __plus_result=""
+function __replace_next_plus_expression() {
+    local input="$1"
+    local re='(^|[^\\])\$\{([a-zA-Z_][a-zA-Z0-9_]*)(:\+|\+)'
+    [[ "$input" =~ $re ]] || return 1
+
+    local prefix="${BASH_REMATCH[1]}"
+    local name="${BASH_REMATCH[2]}"
+    local operator="${BASH_REMATCH[3]}"
+    local matched="${BASH_REMATCH[0]}"
+    local before_match="${input%%"$matched"*}"
+    local start=$(( ${#before_match} + ${#prefix} ))
+
+    __find_closing_brace "$input" "$start" || return 1
+    local end=$__closing_brace_index
+    local word_start=$(( start + 2 + ${#name} + ${#operator} ))
+    local word="${input:word_start:end-word_start}"
+
+    local condition=false
+    if __resolve_condition_variable "$name" && [[ "$__condition_value_set" == true ]]; then
+        if [[ "$operator" == "+" || -n "$__condition_value" ]]; then
+            condition=true
+        fi
+    fi
+
+    if [[ "$condition" == true ]]; then
+        __resolve_unconfigured_defaults "$word"
+        word="$__defaults_result"
+    fi
+
+    local head="${input:0:start}"
+    local tail="${input:end+1}"
+    if [[ "$condition" != true ]]; then
+        word=""
+        # Do not leave a double space where the expression disappeared
+        if [[ ( -z "$head" || "${head: -1}" == " " ) && "${tail:0:1}" == " " ]]; then
+            tail="${tail:1}"
+        fi
+    fi
+    __plus_result="${head}${word}${tail}"
     return 0
 }
 
@@ -2835,6 +3037,18 @@ function find_and_run_cmd() {
         #  - Excludes those starting with an escaped dollar sign (\$)
         # This regex ensures we match variables at the start of the string as well
         while :; do
+            # ${VAR:+word} / ${VAR+word}: resolved first so nested ${...} in the word are kept whole
+            if __replace_next_plus_expression "$binary_cmd"; then
+                log 2 "    Resolved :+ expression: $__plus_result"
+                binary_cmd="$__plus_result"
+                ((loopCount++))
+                if ((loopCount >= max_loops)); then
+                    log 0 "There appears to be an infinite loop in your command references!"
+                    exit 1
+                fi
+                continue
+            fi
+
             # Only match unescaped $ (not preceded by a backslash)
             if [[ "$binary_cmd" =~ (^|[^\\])(\$([a-zA-Z_]+|\{([a-zA-Z][^:}]+)(:[^}]+)?\}?)) ]]; then
                 prefix="${BASH_REMATCH[1]}"

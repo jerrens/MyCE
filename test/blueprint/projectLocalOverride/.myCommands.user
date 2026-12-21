@@ -1,0 +1,3 @@
+# my:ignore
+[alias]
+ignore_probe=echo "from ignored"
