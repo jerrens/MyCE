@@ -1,2 +1,5 @@
 # Allow .myCommands files in this directory and all subdirectories
 !**/.myCommands
+
+# Test fixtures for user-level definitions
+!blueprint/**/.myCommands.*

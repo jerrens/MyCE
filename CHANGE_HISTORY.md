@@ -1,5 +1,10 @@
 # Change History
 
+## 26.12.21
+
+* **Enhancement: `${VAR:+word}` and `${VAR+word}` Expansion** - `:+` emits `word` only when the variable is set and non-empty; `+` emits it when the variable is set, even if empty. Otherwise the expression disappears, so a command such as `login ${USER:+--username "$USER"} ${PASS:+--password "$PASS"}` only includes the flags that have values. The variable is looked up in the `.myCommands` files first (including `.myCommands.user`, `[IF]` blocks, and nested references), then the environment. The word may contain spaces, quotes, `$VAR`, nested `${...}` and a `}` inside quotes. Also supported for positional (`${1:+--flag $1}`) and named (`${name:+--n $name}`) arguments. Escaped `\${...}` references still pass through to the shell.
+* **Fix: Conditions No Longer See Internal Variables** - Conditional checks now treat only exported variables as environment values, so MyCE's own internal variables are no longer mistaken for user data.
+
 ## 26.11.25
 
 * **Enhancement: Allow-List for Local Variant Files** - Only `.myCommands.local` and `.myCommands.user` variants are loaded by default. Other suffixes (such as `.example` or `.bak`) are ignored unless listed in `MY_ALLOW_SUFFIXES` (space or comma separated).

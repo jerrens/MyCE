@@ -43,6 +43,7 @@ Running `my server.start` will execute docker-compose up.
 - **Nested Command Invocation**: Command values can call another MyCE key inline using `${key args...}` for cleaner alias composition without explicitly calling `my`.
 - **Named Parameters**: Commands can accept named parameters using `key=value` or `key:value` syntax, referenced with `$name` or `${name:-default}` patterns for cleaner, more maintainable command definitions.
 - **Default Variable Values**: Default values for variables may be set using the following syntax: `${1:-defaultValue}` or `${CONST:-defaultValue}`
+- **Conditional Words**: `${VAR:+word}` expands to `word` only when `VAR` is set and non-empty (`${VAR+word}` when it is set at all), otherwise to nothing. It works with variables, positional arguments and named parameters, e.g. `${1:+--flag $1}`.
 - **Argument Passing**: Additional arguments provided after the command alias are passed directly to the underlying command. This enables dynamic behavior and flexible command usage.
 - **Fallback to Shell**: If the requested alias is not found in the merged `.myCommands` configurations, the script will pass the command to the shell, allowing standard shell commands to work seamlessly with `my`.
 - **Cross-Domain Commands with Variables**: Commands can reference variables set in different `.myCommands` files, allowing for reusable, high-level command configurations across directories. This feature is useful for defining generic commands in higher-level folders and reusing them in specific contexts within the workspace.

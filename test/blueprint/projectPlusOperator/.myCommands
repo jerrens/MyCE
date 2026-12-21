@@ -1,0 +1,8 @@
+[plus]
+user=echo ${U:+--user "$U"}
+userNoColon=echo ${U+--user "$U"}
+login=${ENGINE} login ${CE_USERNAME:+--username "$CE_USERNAME"} ${CE_PASSWORD:+--password "$CE_PASSWORD"} repo.example/img
+nested=echo ${U:+"a}b ${OTHER:-x}"} end
+pos=echo ${1:+--flag $1} done
+named=echo ${name:+--n $name} done
+regress=echo ${WHO:-dflt} $WHO ${WHO} \$WHO
