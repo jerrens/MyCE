@@ -133,7 +133,9 @@ If you want to include `.myCommands` in source control, it is recommended that y
 
 #### Local Variants
 
-By default, `.myCommands` files with a `.<suffix>` will automatically be parsed (ie. `.myCommands.local`, `.myCommands.user`, `.myCommands.private`, etc).
+By default, `.myCommands` files with a `.<suffix>` will automatically be parsed (ie. `.myCommands.local`, `.myCommands.user`).
+Only the `local` and `user` suffixes are loaded by default; set `MY_ALLOW_SUFFIXES` (space or comma separated, ie. `MY_ALLOW_SUFFIXES="private,work"`) to load others. All other suffixes (`.example`, `.bak`, etc.) are ignored.
+Any file (including the base file) whose first line is a comment containing `my:ignore` (ie. `# my:ignore`, `; my:ignore`, `// my:ignore`) is skipped.
 These variants with a suffix are processed so that they will override or append any existing definitions in the `.myCommands` file.
 This is helpful if the `.myCommands` file is included in a repo, but you need to override the default repo value with a custom variant that applies for your repo, but that doesn't apply for others on the team.
 In is recommended you add the following line to your `.gitignore` repo file: `**/.myCommands.*`.
@@ -195,6 +197,20 @@ Commands support multiple ways to reference arguments:
 - `$@+`, `$*+` - Expands to remaining (non-referenced) arguments only—useful when you reference specific positions but want to pass unconsumed args through
 
 Runtime arguments are treated as data when expanded into a command definition: shell syntax inside an argument, such as `$(...)` or `;`, is not executed. Command definitions themselves remain shell code, so only use `.myCommands` files you trust.
+Argument references are expanded by MyCE even inside single quotes, so the target program still receives its single-quoted text with the value in place. Escape a reference as `\$` to pass it through unchanged for the target program (for example, an inner shell or `awk`):
+
+```ini
+; `my show "a b"` prints <a b>
+show=printf '<%s>\n' '${1}'
+; awk receives '{print $1}'
+column=awk '{print \$1}'
+```
+
+When the single-quoted text is a script (`sh -c`, `bash -c`), an expanded value becomes part of that script and can run as code. Pass the value after the script as a positional argument instead, and escape the inner shell's reference:
+
+```ini
+process=sh -c 'printf "%s\n" "\$1"' _ "${1}"
+```
 
 ##### Basic Positional Arguments
 
@@ -609,7 +625,7 @@ USAGE:
 
 
  By: Jerren Saunders
- Version: 26.9.1
+ Version: 26.11.20
 ```
 
 ### `version`
